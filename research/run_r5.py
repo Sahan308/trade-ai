@@ -335,5 +335,72 @@ def forward(data_dir):
     json.dump(out, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "forward_r5.json"), "w"), indent=1)
 
 
+def market_states(btc):
+    """Market type for each UTC day, using only BTC data up to the PREVIOUS day's close.
+    trend: BTC close above / below its 200-day average.  vol: BTC 30-day realised volatility
+    above / below its own trailing 365-day median."""
+    c, t = btc["c"], btc["t"]
+    s200 = sma(c, 200)
+    rets = [0.0] + [math.log(c[i] / c[i - 1]) for i in range(1, len(c))]
+    vol = [None] * len(c)
+    for i in range(30, len(c)):
+        w = rets[i - 29:i + 1]; m = sum(w) / 30
+        vol[i] = math.sqrt(sum((x - m) ** 2 for x in w) / 29)
+    out = {}
+    for i in range(1, len(c)):
+        j = i - 1  # last closed day before day i
+        if s200[j] is None or j < 400 or vol[j] is None:
+            continue
+        hist = sorted(v for v in vol[j - 365:j] if v is not None)
+        trend = "UP" if c[j] > s200[j] else "DOWN"
+        v = "HIGHVOL" if vol[j] > hist[len(hist) // 2] else "CALM"
+        out[t[i]] = f"{trend}-{v}"
+    return out
+
+
+def regimes(data_dir):
+    data = {"1d": load(data_dir, "1d"), "4h": load(data_dir, "4h")}
+    ctx = {"reg": btc_regime(data["1d"]["BTCUSDT"])}
+    st = market_states(data["1d"]["BTCUSDT"])
+    states = ["UP-CALM", "UP-HIGHVOL", "DOWN-CALM", "DOWN-HIGHVOL"]
+    trades = {}
+    for name, (iv, fn) in SYSTEMS.items():
+        tr = []
+        for s, d in data[iv].items():
+            for x in fn(d, ctx):
+                k = st.get(day_of(x["t"]))
+                if k:
+                    tr.append(dict(x, state=k, sym=s))
+        trades[name] = tr
+    table = {}
+    for name, tr in trades.items():
+        table[name] = {}
+        for pn, (a, b) in PERIODS.items():
+            for k in states:
+                table[name][f"{pn}|{k}"] = stats([x for x in tr if a <= x["t"] < b and x["state"] == k])
+    # days spent in each state per period
+    days = {pn: {k: sum(1 for t, v in st.items() if a <= t < b and v == k) for k in states} for pn, (a, b) in PERIODS.items()}
+    # choose, using period A ONLY, which systems to run in each state
+    def good(m): return m.get("trades", 0) >= 30 and m["avg_r"] >= 0.10 and (m["profit_factor"] or 0) >= 1.2
+    pick = {k: [n for n in SYSTEMS if good(table[n][f"A_2020_2023|{k}"])] for k in states}
+    # then judge the switching portfolio on both periods (B is the real test)
+    combo = {}
+    for pn, (a, b) in PERIODS.items():
+        sel = [x for n in SYSTEMS for x in trades[n] if a <= x["t"] < b and n in pick[x["state"]]]
+        combo[pn] = stats(sel)
+    out = {"days_in_state": days, "table": table, "pick_from_A": pick, "switching_portfolio": combo}
+    json.dump(out, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "regimes_r5.json"), "w"), indent=1)
+    print("DAYS", json.dumps(days))
+    for name in SYSTEMS:
+        row = []
+        for pn in PERIODS:
+            for k in states:
+                m = table[name][f"{pn}|{k}"]
+                row.append(f"{pn[0]}:{k}={m.get('trades',0)}/{m.get('avg_r','-')}/{m.get('profit_factor','-')}")
+        print(name, " | ".join(row))
+    print("PICK", json.dumps(pick))
+    print("COMBO", json.dumps(combo))
+
+
 if __name__ == "__main__":
-    {"fetch": fetch, "test": test, "forward": forward}[sys.argv[1]](sys.argv[2])
+    {"fetch": fetch, "test": test, "forward": forward, "regimes": regimes}[sys.argv[1]](sys.argv[2])
