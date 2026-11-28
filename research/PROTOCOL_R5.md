@@ -15,3 +15,9 @@ No system passed. The four breakout systems (S1, S2, S3, S9) made money in both 
 (2024-26: +0.30 to +0.72R per trade, profit factor 1.5-2.5), but their monthly results were too uneven to
 pass the t >= 2 rule in 2024-26. The other six were flat or losing in 2024-26.
 All ten (the four breakout systems are the main candidates), frozen as written, go into the live paper test (`run_r5.py forward`), trades entering on or after 2026-11-19.
+
+## S11, added 2026-11-28 (market-switching)
+Market type per day from BTC (200-day average for up/down; 30-day volatility vs its 1-year median for calm/wild).
+S11 = S2 in UP-CALM, S2 at half size in UP-HIGHVOL, S6 in DOWN-CALM, no trades in DOWN-HIGHVOL.
+Designed AFTER seeing 2024-2026 results (regimes_r5.json), so its history numbers are not a fair test.
+It is judged only on the live paper test, counting trades that enter from 2026-11-28.

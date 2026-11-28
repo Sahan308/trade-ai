@@ -316,6 +316,21 @@ FORWARD_START = MS(2026, 11, 19)
 FORWARD_SYSTEMS = list(SYSTEMS)  # all ten, frozen as written
 
 
+S11_NAME = "S11 Market-switching (S2 in calm uptrends, half-size S2 in wild uptrends, S6 in calm downtrends, nothing in wild downtrends)"
+
+
+def s11_from(trades_by_system, states):
+    """S11 is built from S2 and S6 trades, kept or dropped by the market type on the day each trade enters."""
+    out = []
+    for x in trades_by_system["S2 Daily 20-day breakout + BTC trend filter"]:
+        k = states.get(day_of(x["t"]))
+        if k == "UP-CALM": out.append(dict(x))
+        elif k == "UP-HIGHVOL": out.append(dict(x, r=x["r"] * 0.5))
+    for x in trades_by_system["S6 4h volatility squeeze breakout"]:
+        if states.get(day_of(x["t"])) == "DOWN-CALM": out.append(dict(x))
+    return out
+
+
 def forward(data_dir):
     """Live paper test: the rules are frozen as of 2026-11-19, so re-running them on fresh closed candles
     and keeping only trades that ENTER after that date is the same as paper trading them in real time."""
@@ -332,6 +347,12 @@ def forward(data_dir):
             tr += [dict(x, sym=s) for x in fn(d, ctx) if x["t"] >= FORWARD_START]
         out[name] = {"closed": stats(tr), "trades": tr}
         print(name, json.dumps(out[name]["closed"]), flush=True)
+    st = market_states(data["1d"]["BTCUSDT"])
+    tr = s11_from({n: out[n]["trades"] for n in out}, st)
+    out[S11_NAME] = {"closed": stats(tr), "trades": tr}
+    today = max(st)
+    print(S11_NAME, json.dumps(out[S11_NAME]["closed"]), flush=True)
+    print("MARKET_STATE_TODAY", datetime.fromtimestamp(today / 1000, timezone.utc).date(), st[today], flush=True)
     json.dump(out, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "forward_r5.json"), "w"), indent=1)
 
 
